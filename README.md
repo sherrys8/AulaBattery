@@ -21,7 +21,7 @@
 - 启动时弹一次电量面板（贴右下角）
 - 之后**常驻右下角托盘**，不占任务栏、没有系统窗口边框
 - **左键点托盘图标** → 弹出/收起电量面板
-- **右键点托盘图标** → 「打开设备电量」/「在任务栏显示电量」/「关闭设备电量」
+- **右键点托盘图标** → 「打开设备电量」/「在任务栏显示电量」/「开机启动」/「关闭设备电量」
 - 面板上 `✕` 或 `Esc` 只是收起；要退出程序用右键菜单的「关闭设备电量」
 - 面板顶部按住可以拖动；再双击一次 exe 会唤起已有实例并退出第二个进程，
   不会开出第二份，也不会弹"已在运行"的提示
@@ -47,6 +47,16 @@
 - **右键托盘图标 →「在任务栏显示电量」**可以整体关掉／打开，勾选态记在
   `logs/settings.json`，下次启动沿用
 - 任务栏自动隐藏时跟着一起收起，恢复时自动回来；重启 explorer 也会自己重新贴上去
+
+### 开机启动
+
+右键托盘图标 →「开机启动」勾选后，写入当前用户的注册表 Run 项
+（`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`），登录 Windows 时静默启动，
+不需要管理员权限。再点一次取消。
+
+登记的是**当前 exe 的绝对路径**，所以整个目录搬到别的电脑／别的盘符后，旧路径不会
+生效，菜单也不打勾——在新位置重新勾一次即可（自动覆盖旧记录）。源码运行时登记的是
+`pythonw.exe + app.py`，同样静默无控制台。
 
 字体用 **苹方简中粗体**（`PingFang-W6.ttc` 的 index 0 = PingFang SC Semibold），
 找不到时依次退回微软雅黑粗体 / 常规。想换字号改 `FONT_PX`，想调稠密度改顶部的
@@ -169,7 +179,7 @@ python build_exe.py
 ## 命令行
 
 ```bash
-pip install hidapi
+pip install -r requirements.txt
 
 python src/battery.py            # 读一次
 python src/battery.py --json     # JSON 输出
@@ -217,7 +227,7 @@ python src/battery.py --verbose  # 打印收发原始报文
 AulaBattery/
 ├── AulaBattery.exe        桌面程序（单文件，双击运行；不入库，用 build_exe.py 生成）
 ├── build_exe.py           打包脚本
-├── requirements.txt       依赖：hidapi + pillow + pywin32
+├── requirements.txt       依赖：hidapi + pillow（任务栏图标用 ctypes，不需要 pywin32）
 ├── .gitignore             排除 exe、日志、缓存、预览图等生成物
 ├── assets/
 │   ├── icon.ico           程序图标

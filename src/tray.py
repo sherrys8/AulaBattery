@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """Windows 通知区域（右下角托盘）图标。
 
-不引入 pystray / Pillow：整个项目只依赖 hidapi，托盘这块直接调
-`Shell_NotifyIconW`，打包体积一点不涨。
+不引入 pystray：托盘这块直接调 `Shell_NotifyIconW`，打包体积一点不涨
+（Pillow 只给任务栏电量用，和这里无关）。
 
     tray = TrayIcon(icon_path, "狼蛛设备电量",
                     on_left_click=show, on_open=show,
-                    on_toggle_meter=set_meter, on_quit=quit)
+                    on_toggle_meter=set_meter,
+                    on_toggle_autostart=set_autostart, on_quit=quit)
     tray.start()      # 后台线程跑消息循环，不阻塞 tkinter
     tray.stop()       # 退出时调用，把图标摘掉
 
@@ -49,6 +50,7 @@ TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x0002, 0x0100, 0x0080
 CMD_OPEN = 1001
 CMD_QUIT = 1002
 CMD_METER = 1003
+CMD_AUTOSTART = 1004
 CLASS_NAME = "AulaBatteryTrayWnd"
 TITLE = "AulaBatteryTray"
 
@@ -160,13 +162,14 @@ kernel32.GetModuleHandleW.restype = wintypes.HMODULE
 
 
 class TrayIcon:
-    """托盘图标：左键唤起窗口，右键给两个菜单项。"""
+    """托盘图标：左键唤起窗口，右键给打开/任务栏电量/开机启动/退出四项。"""
 
     def __init__(self, icon_path: str | None, tooltip: str = "狼蛛设备电量",
                  on_left_click=None, on_open=None, on_quit=None,
-                 on_toggle_meter=None,
+                 on_toggle_meter=None, on_toggle_autostart=None,
                  menu_open: str = "打开设备电量",
                  menu_meter: str = "在任务栏显示电量",
+                 menu_autostart: str = "开机启动",
                  menu_quit: str = "关闭设备电量") -> None:
         self.icon_path = icon_path
         self.tooltip = tooltip
@@ -174,10 +177,13 @@ class TrayIcon:
         self.on_open = on_open
         self.on_quit = on_quit
         self.on_toggle_meter = on_toggle_meter
+        self.on_toggle_autostart = on_toggle_autostart
         self.menu_open = menu_open
         self.menu_meter = menu_meter
+        self.menu_autostart = menu_autostart
         self.menu_quit = menu_quit
         self.meter_on = True            # 菜单里的勾，随时可从外部改
+        self.autostart_on = False
 
         self.hwnd = None
         self.hicon = None
@@ -206,6 +212,10 @@ class TrayIcon:
     def set_meter_on(self, on: bool) -> None:
         """同步菜单里的勾（外部改了状态时调一下，比如启动时读配置）。"""
         self.meter_on = bool(on)
+
+    def set_autostart_on(self, on: bool) -> None:
+        """同步开机启动菜单里的勾。"""
+        self.autostart_on = bool(on)
 
     # -- 内部 ---------------------------------------------------------------
     def _run(self) -> None:
@@ -285,6 +295,8 @@ class TrayIcon:
         user32.AppendMenuW(menu, MF_STRING, CMD_OPEN, self.menu_open)
         flags = MF_STRING | (MF_CHECKED if self.meter_on else 0)
         user32.AppendMenuW(menu, flags, CMD_METER, self.menu_meter)
+        flags = MF_STRING | (MF_CHECKED if self.autostart_on else 0)
+        user32.AppendMenuW(menu, flags, CMD_AUTOSTART, self.menu_autostart)
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING, CMD_QUIT, self.menu_quit)
         user32.SetMenuDefaultItem(menu, CMD_OPEN, 0)
@@ -312,6 +324,10 @@ class TrayIcon:
             self.meter_on = not self.meter_on
             if self.on_toggle_meter:
                 self.on_toggle_meter(self.meter_on)
+        elif cmd == CMD_AUTOSTART:
+            self.autostart_on = not self.autostart_on
+            if self.on_toggle_autostart:
+                self.on_toggle_autostart(self.autostart_on)
         elif cmd == CMD_QUIT and self.on_quit:
             self.on_quit()
 
@@ -369,6 +385,7 @@ if __name__ == "__main__":
                  on_left_click=lambda: say("左键"),
                  on_open=lambda: say("打开"),
                  on_toggle_meter=lambda on: say(f"任务栏电量 {'开' if on else '关'}"),
+                 on_toggle_autostart=lambda on: say(f"开机启动 {'开' if on else '关'}"),
                  on_quit=lambda: say("关闭"))
     t.start()
     t.ready.wait(3)

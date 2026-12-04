@@ -188,6 +188,58 @@ def save_config(cfg: dict) -> None:
         pass
 
 
+# ---- 开机启动（HKCU Run，无需管理员权限）-------------------------------- #
+AUTOSTART_NAME = "AulaBattery"
+AUTOSTART_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def autostart_command() -> str:
+    """写进 Run 项的命令行。打包后指向 exe 自身；源码运行用 pythonw 静默起。"""
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}"'
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.py")
+    pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    if os.path.exists(pyw):
+        return f'"{pyw}" "{script}"'
+    return f'"{sys.executable}" "{script}"'
+
+
+def _norm_cmd(value: str) -> str:
+    return value.strip().strip('"').lower().replace("/", "\\")
+
+
+def is_autostart() -> bool:
+    """当前 exe 是否已经登记为开机启动。换设备后路径变了会返回 False，
+    菜单上就不打勾，重新勾一次即可抹掉旧机器的路径。"""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AUTOSTART_KEY) as key:
+            value, _ = winreg.QueryValueEx(key, AUTOSTART_NAME)
+        return _norm_cmd(str(value)) == _norm_cmd(autostart_command())
+    except Exception:
+        return False
+
+
+def set_autostart(on: bool) -> bool:
+    try:
+        import winreg
+        if on:
+            cmd = autostart_command()
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER,
+                                    AUTOSTART_KEY, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, AUTOSTART_NAME, 0, winreg.REG_SZ, cmd)
+        else:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AUTOSTART_KEY,
+                                0, winreg.KEY_SET_VALUE) as key:
+                try:
+                    winreg.DeleteValue(key, AUTOSTART_NAME)
+                except FileNotFoundError:
+                    pass
+        return True
+    except Exception:
+        return False
+
+
 def save_state(battery: dict, ok_at: dict, charging: dict | None = None) -> None:
     """把读数落盘。设备睡沉后软件叫不醒，下次打开时先拿它垫着，
     免得一开程序满屏都是 `--`。"""
@@ -1012,9 +1064,13 @@ class App:
             on_open=lambda: self.ui_queue.put(self.show_window),
             on_toggle_meter=lambda on: self.ui_queue.put(
                 lambda: self.set_meter_enabled(on)),
+            on_toggle_autostart=lambda on: self.ui_queue.put(
+                lambda: self.set_autostart_enabled(on)),
             on_quit=lambda: self.ui_queue.put(self.request_quit),
         )
         self.tray.set_meter_on(self.meter_on)
+        self.autostart_on = is_autostart()
+        self.tray.set_autostart_on(self.autostart_on)
         self.tray.start()
         self.tray.ready.wait(2.0)
         if self.tray.failed:
@@ -1119,6 +1175,17 @@ class App:
         cfg["taskbar_meter"] = self.meter_on
         save_config(cfg)
         log(f"任务栏电量：{'显示' if self.meter_on else '隐藏'}")
+
+    def set_autostart_enabled(self, on: bool) -> None:
+        """托盘菜单「开机启动」开关。主线程调用。"""
+        ok = set_autostart(bool(on))
+        self.autostart_on = bool(on) if ok else is_autostart()
+        try:
+            self.tray.set_autostart_on(self.autostart_on)
+        except Exception:
+            pass
+        log(f"开机启动：{'开启' if self.autostart_on else '关闭'}"
+            + ("" if ok else "（写入注册表失败）"))
 
     def _push_meter(self, pid: int, info: dict, now: float) -> None:
         """把某一台设备的最新状态同步到任务栏胶囊。"""

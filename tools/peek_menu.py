@@ -43,6 +43,7 @@ def main() -> int:
     ti = t.TrayIcon(None)
     ti.hwnd = hwnd
     ti.meter_on = want
+    ti.autostart_on = want
 
     user32.SetCursorPos(1200, 900)
 
